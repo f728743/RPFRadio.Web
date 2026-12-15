@@ -18,6 +18,9 @@ $check = ['stationuuid'=>'960cca40-0601-11e8-ae97-52543be04c81','name'=>'Rock 10
 saveRows($db,'rpf_streams',checks([$check]));
 saveRows($db,'rpf_streams',checks([array_replace($check,['checked_at'=>1,'ios_playable'=>false,'tested_url'=>'','attempts'=>[]])]));
 $result = search($db,'rock','all',1,100);
+$keys = array_keys($result);
+sort($keys);
+verify($keys===['game_radio','query','real_radio','success','type']);
 verify(count($result['real_radio'])===1 && count($result['game_radio'])>0);
 verify($result['real_radio'][0]['url_resolved']===$check['tested_url']);
 verify(count(search($db,'','all',1,100)['game_radio'])===81);

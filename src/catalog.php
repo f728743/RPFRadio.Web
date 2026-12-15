@@ -99,5 +99,5 @@ function search(PDO $db, string $q, string $type, int $page, int $limit): array 
     $games = $type==='language' ? [] : $read('SELECT * FROM rpf_games WHERE 1=1',
         match($type) {'name'=>['name','library','game'],'tag'=>['genre'],default=>['name','library','game','genre','host','description','frequency']},
         'game,station_index');
-    return ['success'=>true,'query'=>$q,'type'=>$type,'real_radio'=>$real,'game_radio'=>$games,'sim_radio'=>[]];
+    return ['success'=>true,'query'=>$q,'type'=>$type,'real_radio'=>$real,'game_radio'=>$games];
 }
