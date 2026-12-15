@@ -68,6 +68,14 @@ def health(rev):
                     raise ValueError()
 
 
+def confirm(question):
+    while True:
+        answer = input(question + ' [y/n] ').strip().lower()
+        if answer in ('y', 'n', ''):
+            return answer == 'y'
+        print('Введите y или n.')
+
+
 def main(menu):
     choices = ACTIONS[menu]
     print('RPF Radio · rpfradio.ru · Sim-Radio/public_html')
@@ -89,7 +97,7 @@ def main(menu):
         payload['files'] = files
     if action == 'init':
         print('Используйте отдельную пустую базу, созданную в панели Timeweb. Повторный запуск сохраняет настройки.')
-        if input('Ввести настройки для новой установки? [да/нет] ').strip() == 'да':
+        if confirm('Ввести настройки для новой установки?'):
             config = {'host':input('Хост MySQL [localhost] ').strip() or 'localhost',
                       'name':input('База ').strip(), 'user':input('Пользователь ').strip(),
                       'password':getpass.getpass('Пароль MySQL (скрыт) '),
@@ -100,9 +108,12 @@ def main(menu):
     if action == 'clear':
         print('Остановите импортёр. Удалятся ВСЕ проверки RPF, включая рабочие станции. База SimRadio не затрагивается.')
     if action not in ('status','backup'):
-        phrase = 'ОЧИСТИТЬ RPF' if action == 'clear' else 'да'
         print(label)
-        if input('Для подтверждения введите «'+phrase+'» → ').strip() != phrase:
+        if action == 'clear':
+            approved = input('Для подтверждения введите «ОЧИСТИТЬ RPF» → ').strip() == 'ОЧИСТИТЬ RPF'
+        else:
+            approved = confirm('Продолжить?')
+        if not approved:
             print('Отменено.')
             return
     # SSH multiplexing keeps the password prompt separate from JSON on stdin.
