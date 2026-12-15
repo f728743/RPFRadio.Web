@@ -8,6 +8,7 @@ import subprocess
 import sys
 import tempfile
 import urllib.request
+import urllib.error
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -24,7 +25,8 @@ ACTIONS = {
            ('backup','Сохранить обе таблицы RPF в резервную копию'),
            ('seed','Добавить и обновить описания игровых станций'),
            ('clear','Очистить только результаты интернет-радио после резервирования'),
-           ('restore','Вернуть интернет-станции из последней копии перед очисткой в пустую таблицу')]
+           ('restore','Вернуть интернет-станции из последней копии перед очисткой в пустую таблицу'),
+           ('verify','Проверить токен импорта по HTTPS без записи в базу')]
 }
 
 
@@ -76,6 +78,36 @@ def confirm(question):
         print('Введите y или n.')
 
 
+class NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, *args, **kwargs):
+        return None
+
+
+def verify_import():
+    token = getpass.getpass('Токен импортёра без Bearer (скрыт) ').strip()
+    if len(token)<32 or not token.isascii() or not token.isprintable() or ' ' in token:
+        raise SystemExit('Проверьте длину и формат токена. Вставьте только сам ключ.')
+    # An empty batch cannot create records, including on earlier releases.
+    request = urllib.request.Request(SITE+'/api/import', data=b'[]', headers={
+        'Content-Type':'application/json', 'Authorization':'Bearer '+token, 'X-RPF-Check':'1'})
+    try:
+        with urllib.request.build_opener(NoRedirect()).open(request,timeout=15) as response:
+            result = json.loads(response.read(4096))
+            if isinstance(result,dict) and result.get('authorized') is True:
+                print('Токен принят. Авторизация работает. Записи в базу не было.')
+                return
+    except urllib.error.HTTPError as error:
+        body = error.read(4096)
+        if error.code == 401 and b'Authorization header missing' in body:
+            raise SystemExit('PHP не получил заголовок Authorization. Проверьте настройки веб-сервера.')
+        if error.code == 401:
+            raise SystemExit('HTTP 401. Проверьте токен и убедитесь, что опубликована версия с проверкой заголовка.')
+        raise SystemExit(f'HTTP {error.code}. Проверьте, опубликована ли новая версия API.')
+    except (OSError,ValueError):
+        raise SystemExit('Не удалось получить ответ API. Проверьте соединение и публикацию.')
+    raise SystemExit('Сервер не подтвердил авторизацию.')
+
+
 def main(menu):
     choices = ACTIONS[menu]
     print('RPF Radio · rpfradio.ru · Sim-Radio/public_html')
@@ -85,6 +117,8 @@ def main(menu):
     if choice not in [str(i) for i in range(1,len(choices)+1)]:
         return
     action,label = choices[int(choice)-1]
+    if action == 'verify':
+        return verify_import()
     rev, files = package()
     print('Git',rev[:12])
     if action in ('first','update','plan'):

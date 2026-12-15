@@ -1,2 +1,5 @@
 RewriteEngine On
+# Pass the bearer header to PHP in CGI/FastCGI before the internal rewrite.
+RewriteCond %{HTTP:Authorization} ^(.+)$
+RewriteRule ^api/import/?$ - [E=HTTP_AUTHORIZATION:%1]
 RewriteRule ^api/(search|stations|import)/?$ api.php [END,QSA]

@@ -19,8 +19,17 @@ try {
         if ($method!=='POST') fail(405,'POST required');
         $config = require dirname(__DIR__).'/config.local.php';
         $token = $config['token'] ?? '';
-        if (strlen($token)<32 || !hash_equals('Bearer '.$token,$_SERVER['HTTP_AUTHORIZATION'] ?? $_SERVER['REDIRECT_HTTP_AUTHORIZATION'] ?? '')) {
-            fail(401,'Unauthorized');
+        $auth = trim($_SERVER['HTTP_AUTHORIZATION'] ?? '');
+        if ($auth==='') $auth = trim($_SERVER['REDIRECT_HTTP_AUTHORIZATION'] ?? '');
+        if ($auth==='' && function_exists('getallheaders')) {
+            $headers = array_change_key_case(getallheaders(), CASE_LOWER);
+            $auth = trim($headers['authorization'] ?? '');
+        }
+        if ($auth==='') fail(401,'Authorization header missing');
+        if (strlen($token)<32 || !preg_match('/^Bearer +([^[:space:]]+)$/iD',$auth,$match)
+            || !hash_equals($token,$match[1])) fail(401,'Unauthorized');
+        if (($_SERVER['HTTP_X_RPF_CHECK'] ?? '')==='1') {
+            reply(200,['success'=>true,'authorized'=>true]);
         }
         $body = file_get_contents('php://input',false,null,0,1048577);
         if (strlen($body)>1048576) fail(413,'Batch too large');
