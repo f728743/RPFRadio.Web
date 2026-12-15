@@ -1,0 +1,147 @@
+"""Interactive Timeweb deployment. No credentials in argv, files or Git."""
+import base64
+import getpass
+import json
+import secrets
+import shlex
+import subprocess
+import sys
+import tempfile
+import urllib.request
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+REMOTE = 'cx10577@vh454.timeweb.ru'
+SITE = 'https://rpfradio.ru'
+PATHS = ['public_html', 'src', 'database/schema.sql', 'database/games.json', 'bin/timeweb.php', 'bin/timeweb.py']
+ACTIONS = {
+    'site': [('plan','Проверить состав локальной публикации без SSH'),
+             ('first','Первая публикация вместо SimRadio'),
+             ('update','Обновить только файлы RPF Radio'),
+             ('rollback','Вернуть предыдущую папку сайта без изменения базы')],
+    'db': [('init','Настроить подключение и создать таблицы RPF Radio'),
+           ('status','Показать число станций'),
+           ('backup','Сохранить обе таблицы RPF в резервную копию'),
+           ('seed','Добавить и обновить описания игровых станций'),
+           ('clear','Очистить только результаты интернет-радио после резервирования'),
+           ('restore','Вернуть интернет-станции из последней копии перед очисткой в пустую таблицу')]
+}
+
+
+def git(*args):
+    return subprocess.check_output(['git', *args], cwd=ROOT)
+
+
+def package():
+    if git('status','--porcelain','--untracked-files=all','--',*PATHS):
+        raise SystemExit('Сначала сохраните в Git изменения сайта, базы и скриптов.')
+    rev = git('rev-parse','HEAD').decode().strip()
+    files = {}
+    for entry in git('ls-tree','-rz',rev,'--',*PATHS).split(b'\0'):
+        if not entry:
+            continue
+        meta, raw = entry.split(b'\t',1)
+        path = raw.decode()
+        if path.startswith('bin/'):
+            continue
+        if not meta.startswith((b'100644 ',b'100755 ')) or any(
+                (part.startswith('.') and part != '.htaccess') or part.startswith('config.local')
+                for part in Path(path).parts):
+            raise SystemExit('Проверьте файл '+path)
+        files[path] = base64.b64encode(git('show',rev+':'+path)).decode()
+    return rev, files
+
+
+def health(rev):
+    for path in ['/rpf-version.txt','/','/api/search?q=rock&limit=2']:
+        with urllib.request.urlopen(SITE+path, timeout=15) as response:
+            if response.url != SITE+path or response.status != 200:
+                raise ValueError()
+            data = response.read(500000)
+            if path.endswith('.txt') and data.decode().strip() != rev:
+                raise ValueError()
+            if path == '/' and b'RPF Radio' not in data:
+                raise ValueError()
+            if path.startswith('/api'):
+                body = json.loads(data)
+                if body.get('success') is not True or not all(isinstance(body.get(k),list) for k in ('real_radio','game_radio')):
+                    raise ValueError()
+
+
+def main(menu):
+    choices = ACTIONS[menu]
+    print('RPF Radio · rpfradio.ru · Sim-Radio/public_html')
+    for i, (_, label) in enumerate(choices,1):
+        print(i, label)
+    choice = input('Номер действия или Enter для отмены → ').strip()
+    if choice not in [str(i) for i in range(1,len(choices)+1)]:
+        return
+    action,label = choices[int(choice)-1]
+    rev, files = package()
+    print('Git',rev[:12])
+    if action in ('first','update','plan'):
+        print('Файлы релиза', *sorted(files), sep='\n  ')
+        print('SQL и данные каталога остаются вне public_html. Записи в БД не меняются.')
+    if action == 'plan':
+        return
+    payload = {'action':action,'rev':rev}
+    if action in ('first','update','init','seed','status','backup','clear','restore'):
+        payload['files'] = files
+    if action == 'init':
+        print('Используйте отдельную пустую базу, созданную в панели Timeweb. Повторный запуск сохраняет настройки.')
+        if input('Ввести настройки для новой установки? [да/нет] ').strip() == 'да':
+            config = {'host':input('Хост MySQL [localhost] ').strip() or 'localhost',
+                      'name':input('База ').strip(), 'user':input('Пользователь ').strip(),
+                      'password':getpass.getpass('Пароль MySQL (скрыт) '),
+                      'token':getpass.getpass('Токен импортёра из менеджера паролей, минимум 32 символа (скрыт) ')}
+            if not all(config.values()) or len(config['token']) < 32 or not config['token'].isascii() or any(c.isspace() for c in config['token']):
+                raise SystemExit('Нужны все поля и ASCII-токен без пробелов длиной от 32 символов.')
+            payload['config'] = config
+    if action == 'clear':
+        print('Остановите импортёр. Удалятся ВСЕ проверки RPF, включая рабочие станции. База SimRadio не затрагивается.')
+    if action not in ('status','backup'):
+        phrase = 'ОЧИСТИТЬ RPF' if action == 'clear' else 'да'
+        print(label)
+        if input('Для подтверждения введите «'+phrase+'» → ').strip() != phrase:
+            print('Отменено.')
+            return
+    # SSH multiplexing keeps the password prompt separate from JSON on stdin.
+    with tempfile.TemporaryDirectory(prefix='rpf-',dir='/tmp') as tmp:
+        ssh = ['ssh','-o','StrictHostKeyChecking=yes','-o','ConnectTimeout=12','-S',tmp+'/s']
+        subprocess.run(ssh+['-M','-fN',REMOTE],check=True)
+        try:
+            def remote(cmd,data):
+                return subprocess.run(ssh+['-o','BatchMode=yes',REMOTE,cmd],input=data,check=True)
+            def invoke(params):
+                nonce = secrets.token_hex(12)
+                worker = '.rpf-worker-'+nonce+'.php'
+                cmd = ('set -eu; cd "$HOME/Sim-Radio"; test -d public_html; umask 077; '
+                       'set -C; cat > '+worker)
+                remote(cmd,git('show',rev+':bin/timeweb.php'))
+                cmd = ('set -eu; cd "$HOME/Sim-Radio"; umask 077; '
+                       'trap "rm -f '+worker+'" EXIT; '
+                       'for php in php8.2 php82 /opt/php82/bin/php php; do '
+                       'if "$php" -r '+shlex.quote('exit(PHP_VERSION_ID>=80200 && extension_loaded("pdo_mysql") && extension_loaded("mbstring") ? 0 : 1);')+
+                       ' 2>/dev/null; then "$php" -d display_errors=0 '+worker+'; exit 0; fi; done; '
+                       'echo "Требуется PHP CLI 8.2+ с pdo_mysql и mbstring" >&2; exit 1')
+                remote(cmd,json.dumps(params,ensure_ascii=False).encode())
+            invoke(payload)
+            if action in ('first','update'):
+                try:
+                    health(rev)
+                except (Exception, KeyboardInterrupt):
+                    print('Проверка HTTPS не пройдена. Возвращаю предыдущий сайт…',flush=True)
+                    invoke({'action':'rollback','expected':rev})
+                    raise SystemExit('Публикация отменена. Проверьте домен, кеш и настройки PHP.')
+                print('Проверены версия, главная и API на',SITE)
+        finally:
+            subprocess.run(ssh+['-O','exit',REMOTE],stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
+
+
+if __name__ == '__main__':
+    try:
+        main(sys.argv[1])
+    except (KeyboardInterrupt,EOFError):
+        sys.exit('Прервано. Если подключение уже началось, проверьте состояние сайта.')
+    except (subprocess.CalledProcessError,OSError):
+        sys.exit('Команда не завершена. Проверьте сообщение выше и состояние сервера перед повтором.')
