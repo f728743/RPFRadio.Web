@@ -98,8 +98,10 @@ def main(menu):
     if action == 'init':
         print('Используйте отдельную пустую базу, созданную в панели Timeweb. Повторный запуск сохраняет настройки.')
         if confirm('Ввести настройки для новой установки?'):
-            config = {'host':input('Хост MySQL [localhost] ').strip() or 'localhost',
-                      'name':input('База ').strip(), 'user':input('Пользователь ').strip(),
+            host = input('Хост MySQL [localhost] ').strip() or 'localhost'
+            name = input('Полное название пустой базы из панели Timeweb (с префиксом) ').strip()
+            print('Имя пользователя MySQL совпадает с названием базы и подставлено автоматически.')
+            config = {'host':host, 'name':name, 'user':name,
                       'password':getpass.getpass('Пароль MySQL (скрыт) '),
                       'token':getpass.getpass('Токен импортёра из менеджера паролей, минимум 32 символа (скрыт) ')}
             if not all(config.values()) or len(config['token']) < 32 or not config['token'].isascii() or any(c.isspace() for c in config['token']):

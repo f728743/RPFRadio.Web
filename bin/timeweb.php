@@ -195,6 +195,8 @@ function runRelease(array $in): void {
 try {
     runRelease(json_decode(stream_get_contents(STDIN),true,32,JSON_THROW_ON_ERROR));
 } catch (Throwable $e) {
-    if (isset($db) && $db->inTransaction()) $db->rollBack();
+    if ($e instanceof PDOException && (int)($e->errorInfo[1] ?? $e->getCode()) === 1045) {
+        stopRun('MySQL отклонил вход (1045). Проверьте полное имя базы и пароль именно этой базы в панели Timeweb. SSH уже подключён.');
+    }
     stopRun('Операция прервана. Проверьте права, место, настройки PHP и доступ MySQL. Код '.(int)$e->getCode());
 }
