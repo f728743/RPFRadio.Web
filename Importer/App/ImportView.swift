@@ -1,125 +1,112 @@
 import SwiftUI
 
 struct ImportView: View {
-    @AppStorage("nextOffset") private var offset = 0
-    @State private var token = ""
-    @State private var upload = false
-    @State private var continuous = false
-    @State private var running = false
-    @State private var status = "Готов к проверке"
-    @State private var tested = 0
-    @State private var passed = 0
-    @State private var ssl = 0
-    @State private var sent = 0
     @Environment(\.scenePhase) private var phase
-    private var sample: Bool {
-        #if targetEnvironment(simulator)
-        ProcessInfo.processInfo.arguments.contains("--sample")
-        #else
-        false
-        #endif
-    }
-    private var size: Int { sample ? 6 : 20 }
-    @State private var lastFile: URL?
+    @Bindable var session: ImportSession
+    @State private var refresh = false
 
     var body: some View {
         NavigationStack {
             Form {
-                Section("Radio Browser") {
-                    Toggle("До конца каталога", isOn: $continuous)
-                    Toggle("Отправлять на rpfradio.ru", isOn: $upload)
-                    if upload {
-                        SecureField("Токен импорта", text: $token)
-                            .textInputAutocapitalization(.never).autocorrectionDisabled()
+                progress
+                actions
+                if !session.sample { upload }
+                if session.counts.done > 0 && !session.checking {
+                    Section("Отчёт за текущий обход") {
+                        if let file = session.exportURL {
+                            ShareLink("Поделиться JSONL", item: file)
+                        } else {
+                            Button("Подготовить JSONL") { Task { await session.export() } }
+                                .disabled(session.exporting)
+                        }
                     }
-                    LabeledContent("Начальная позиция", value: String(offset))
-                    Button("Начать с первой станции") { offset = 0 }
-                }.disabled(running)
-                Section("Проверка HTTPS") {
-                    Text(status)
-                    if let lastFile {
-                        ShareLink("Экспорт последней проверки", item: lastFile)
-                    }
-                    LabeledContent("Проверено", value: String(tested))
-                    LabeledContent("Воспроизводятся", value: String(passed))
-                    LabeledContent("С ошибками TLS", value: String(ssl))
-                    LabeledContent("Принято сервером", value: String(sent))
-                    Button(running ? "Остановить" : "Запустить") { running.toggle() }
-                        .disabled(!running && upload && token.count < 32)
                 }
-                Text("Пакеты по 20 станций. Оставьте приложение открытым. Без отправки позиция не сохраняется.")
-                    .foregroundStyle(.secondary)
             }
             .navigationTitle("RPF Importer")
-            .onAppear {
-                if sample { running = true }
-            }
+            .task { await session.open() }
             .onChange(of: phase) { _, value in
-                if value == .background { running = false }
+                if value == .background { session.pause() }
             }
-            .task(id: running) {
-                guard running else { return }
-                UIApplication.shared.isIdleTimerDisabled = true
-                defer { UIApplication.shared.isIdleTimerDisabled = false }
-                do { try await run() }
-                catch { status = Task.isCancelled ? "Остановлено" : error.localizedDescription }
-                if !Task.isCancelled { running = false }
+            .confirmationDialog("Загрузить новый список и начать проверку заново?", isPresented: $refresh) {
+                Button("Обновить весь каталог", role: .destructive) { session.start(.refresh) }
+            } message: {
+                Text(
+                    "Текущий прогресс заменится после загрузки. Неотправленные результаты останутся в очереди до отправки или повторной проверки."
+                )
             }
         }
     }
 
-    private func run() async throws {
-        tested = 0
-        passed = 0
-        sent = 0
-        ssl = 0
-        var position = sample ? 0 : offset
-        let file = URL.documentsDirectory.appending(path: "ios-checks.jsonl")
-        try Data().write(to: file, options: .atomic)
-        lastFile = nil
-        let handle = try FileHandle(forWritingTo: file)
-        defer { try? handle.close() }
-        repeat {
-            status = "Загрузка с позиции \(position)…"
-            let stations = try await Transport.stations(offset: position, limit: size)
-            if stations.isEmpty { status = "Конец каталога"; return }
-            var batch: [Check] = []
-            let valid = stations.filter {
-                !$0.name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty &&
-                UUID(uuidString: $0.stationuuid) != nil
-            }
-            try await withThrowingTaskGroup(of: Check.self) { group in
-                var queue = valid.makeIterator()
-                for station in valid.prefix(4) {
-                    _ = queue.next()
-                    group.addTask { try await Probe.check(station) }
+    private var progress: some View {
+        let c = session.counts
+        return Section("Radio Browser") {
+            if c.total > 0 {
+                let fraction = Double(c.done) / Double(c.total)
+                ProgressView(value: fraction) {
+                    Text("\(c.done) из \(c.total)").monospacedDigit()
+                } currentValueLabel: {
+                    Text(fraction.formatted(.percent.precision(.fractionLength(2))))
                 }
-                for try await result in group {
-                    try Task.checkCancellation()
-                    status = result.name
-                    var line = try JSONEncoder().encode(result)
-                    line.append(10)
-                    try handle.write(contentsOf: line)
-                    lastFile = file
-                    batch.append(result)
-                    tested += 1
-                    if result.ios_playable { passed += 1 }
-                    if result.attempts.contains(where: \.sslFailure) { ssl += 1 }
-                    if let station = queue.next() {
-                        group.addTask { try await Probe.check(station) }
+                LabeledContent("Работают на iOS", value: String(c.good))
+                LabeledContent("Не открылись", value: String(c.done - c.good))
+                LabeledContent("Была ошибка TLS", value: String(c.tls))
+                if session.checking {
+                    TimelineView(.periodic(from: .now, by: 1)) { context in
+                        let speed = session.rate(at: context.date)
+                        if speed > 0 {
+                            LabeledContent("Станций в минуту", value: String(Int(speed * 60)))
+                            let seconds = Int(Double(c.pending) / speed)
+                            LabeledContent(
+                                "Осталось примерно", value: "\(seconds/3600) ч \(seconds%3600/60) мин")
+                        }
                     }
                 }
+            } else if session.checking {
+                ProgressView()
             }
-            try Task.checkCancellation()
-            if upload && !sample && !batch.isEmpty {
-                status = "Отправка результатов…"
-                try await Transport.send(batch, token: token)
-                sent += batch.count
+            Text(session.status).foregroundStyle(.secondary).lineLimit(3)
+        }
+    }
+
+    private var actions: some View {
+        Section {
+            if session.checking {
+                Button("Пауза", role: .cancel) { session.pause() }
+            } else {
+                if session.counts.total == 0 || session.counts.pending > 0 {
+                    Button(session.counts.total == 0 ? "Загрузить и проверить все" : "Продолжить проверку") {
+                        session.start(.resume)
+                    }
+                }
+                if session.counts.total > 0 {
+                    if session.counts.pending == 0 && session.counts.done > session.counts.good {
+                        Button("Перепроверить только недоступные") { session.start(.failed) }
+                    }
+                    Button("Загрузить каталог заново") { refresh = true }
+                }
             }
-            position += stations.count
-            if upload && !sample { offset = position }
-            if stations.count < size { status = "Конец каталога"; return }
-        } while continuous && !sample
-        status = "Пакет проверен"
+        } footer: {
+            Text(
+                "Оставьте приложение открытым на Wi-Fi. При сворачивании проверка приостановится. Каждая завершённая проверка сохраняется."
+            )
+        }.disabled(!session.ready || session.exporting)
+    }
+
+    private var upload: some View {
+        Section("Отправка на rpfradio.ru") {
+            LabeledContent("В очереди", value: String(session.counts.waiting))
+            LabeledContent("Принято за сеанс", value: String(session.sent))
+            SecureField("Токен импорта", text: $session.token)
+                .textInputAutocapitalization(.never).autocorrectionDisabled().disabled(session.sending)
+            Toggle("Отправлять при запуске проверки", isOn: $session.automatic)
+                .disabled(session.checking || session.token.count < 32)
+            if session.sending {
+                Button("Остановить отправку") { session.stopSending() }
+            } else {
+                Button("Отправить очередь") { session.send() }
+                    .disabled(session.token.count < 32 || (session.counts.waiting == 0 && !session.checking))
+            }
+            if !session.delivery.isEmpty { Text(session.delivery).foregroundStyle(.secondary) }
+        }
     }
 }

@@ -2,11 +2,22 @@ import AVFoundation
 
 @MainActor
 enum Probe {
+    private static var players = 0
+
     static func check(_ station: Station) async throws -> Check {
         var attempts: [Attempt] = []
         for url in station.candidates {
             try Task.checkCancellation()
-            let attempt = try await plays(url)
+            let attempt: Attempt
+            if let failure = try await Transport.tlsFailure(url) {
+                attempt = failure
+            } else {
+                while players >= 4 { try await Task.sleep(for: .milliseconds(75)) }
+                try Task.checkCancellation()
+                players += 1
+                defer { players -= 1 }
+                attempt = try await plays(url)
+            }
             if attempt.status == "offline" { throw URLError(.notConnectedToInternet) }
             attempts.append(attempt)
             if attempt.status == "ok" { return station.report(working: url, attempts: attempts) }
@@ -34,13 +45,14 @@ enum Probe {
             let now = item.currentTime().seconds
             if player.timeControlStatus == .playing && now.isFinite {
                 if let start, now - start >= 1,
-                   item.tracks.contains(where: { $0.isEnabled && $0.assetTrack?.mediaType == .audio }) {
-                    return Attempt(url,"ok")
+                    item.tracks.contains(where: { $0.isEnabled && $0.assetTrack?.mediaType == .audio })
+                {
+                    return Attempt(url, "ok")
                 }
                 if start == nil { start = now }
             }
         }
         if let error = item.error { return .failure(url, error: error as NSError) }
-        return Attempt(url,"timeout")
+        return Attempt(url, "timeout")
     }
 }
