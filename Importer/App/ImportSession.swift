@@ -3,6 +3,15 @@ import SwiftUI
 @MainActor @Observable
 final class ImportSession {
     enum Mode { case resume, refresh, failed }
+    let slots = PlaybackSlots(limit: UserDefaults.standard.integer(forKey: "streamLimit"))
+    var streamLimit: Int {
+        get { slots.limit }
+        set {
+            slots.resize(newValue)
+            UserDefaults.standard.set(slots.limit, forKey: "streamLimit")
+        }
+    }
+
     private var store: QueueStore?
     private var scan: Task<Void, Never>?
     private var sender: Task<Void, Never>?
@@ -96,6 +105,7 @@ final class ImportSession {
     }
 
     private func checkQueue(_ store: QueueStore) async throws {
+        let pool = slots
         var cursor = ""
         var waiting: [Station] = []
         try await withThrowingTaskGroup(of: Check.self) { group in
@@ -103,7 +113,7 @@ final class ImportSession {
             var end = false
             while true {
                 try Task.checkCancellation()
-                while active < 12 && !end {
+                while active < pool.limit + 8 && !end {
                     if waiting.isEmpty {
                         let page = try await store.next(after: cursor)
                         guard let last = page.last else {
@@ -114,7 +124,7 @@ final class ImportSession {
                         waiting = page.reversed()
                     }
                     if let station = waiting.popLast() {
-                        group.addTask { try await Probe.check(station) }
+                        group.addTask { try await Probe.check(station, slots: pool) }
                         active += 1
                     }
                 }

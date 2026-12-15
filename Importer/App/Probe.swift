@@ -2,9 +2,7 @@ import AVFoundation
 
 @MainActor
 enum Probe {
-    private static var players = 0
-
-    static func check(_ station: Station) async throws -> Check {
+    static func check(_ station: Station, slots: PlaybackSlots) async throws -> Check {
         var attempts: [Attempt] = []
         for url in station.candidates {
             try Task.checkCancellation()
@@ -12,11 +10,7 @@ enum Probe {
             if let failure = try await Transport.tlsFailure(url) {
                 attempt = failure
             } else {
-                while players >= 4 { try await Task.sleep(for: .milliseconds(75)) }
-                try Task.checkCancellation()
-                players += 1
-                defer { players -= 1 }
-                attempt = try await plays(url)
+                attempt = try await slots.withSlot { try await plays(url) }
             }
             if attempt.status == "offline" { throw URLError(.notConnectedToInternet) }
             attempts.append(attempt)

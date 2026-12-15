@@ -8,6 +8,21 @@ struct ImportView: View {
     var body: some View {
         NavigationStack {
             Form {
+                Section {
+                    Picker("Одновременные потоки", selection: $session.streamLimit) {
+                        ForEach(PlaybackSlots.options, id: \.self) { value in
+                            Text(String(value)).tag(value)
+                        }
+                    }
+                    .pickerStyle(.segmented)
+                    if session.checking {
+                        LabeledContent("Активных плееров", value: String(session.slots.active))
+                    }
+                } header: {
+                    Text("Одновременные потоки")
+                } footer: {
+                    Text("Можно менять во время проверки. Если растёт число ошибок или устройство греется, уменьшите число потоков.")
+                }
                 progress
                 actions
                 if !session.sample { upload }
