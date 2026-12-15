@@ -1,0 +1,2 @@
+RewriteEngine On
+RewriteRule ^api/(search|stations|import)/?$ api.php [END,QSA]

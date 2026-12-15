@@ -1,0 +1,20 @@
+<!doctype html>
+<html lang="ru">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>RPF Radio · Каталог станций</title>
+<link rel="stylesheet" href="/style.css">
+<header><strong><i aria-hidden="true">▮▏▮</i> RPF RADIO</strong><span>КАТАЛОГ СТАНЦИЙ</span></header>
+<main>
+<h1>Найти станцию</h1>
+<form role="search"><input type="search" aria-label="Поиск станций" placeholder="Название, жанр, игра или ведущий" maxlength="120"><button>Найти</button></form>
+<p id="status" role="status"></p>
+<div class="columns">
+<section><h2>Интернет-радио</h2><div id="real"></div></section>
+<section><h2>Игровое радио</h2><div id="game"></div></section>
+</div>
+<button id="more" hidden>Показать ещё</button>
+</main>
+<footer>Интернет-станции из <a href="https://www.radio-browser.info/">Radio Browser</a> · Проверка воспроизведения на iOS</footer>
+<script src="/catalog.js"></script>
+</html>

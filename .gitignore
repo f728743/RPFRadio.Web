@@ -1,0 +1,13 @@
+.DS_Store
+.build/
+DerivedData/
+xcuserdata/
+.env*
+config.local.php
+*.sqlite*
+*.m4a
+*.mp3
+*.wav
+*.awc
+*.rpf
+rpf_radio.json

@@ -1,0 +1,16 @@
+// !$*UTF8*$!
+{ archiveVersion = 1; classes = {}; objectVersion = 77; objects = {
+000000000000000000000001 = {isa = PBXProject; mainGroup = 000000000000000000000002; buildConfigurationList = 000000000000000000000003; targets = (000000000000000000000004,); compatibilityVersion = "Xcode 16.0"; developmentRegion = en; knownRegions = (en, Base,); projectDirPath = ""; };
+000000000000000000000002 = {isa = PBXGroup; children = (000000000000000000000005,000000000000000000000006,000000000000000000000007,); sourceTree = "<group>"; };
+000000000000000000000003 = {isa = XCConfigurationList; buildConfigurations = (000000000000000000000008,000000000000000000000009,); defaultConfigurationName = Release; };
+000000000000000000000004 = {isa = PBXNativeTarget; name = Importer; productName = Importer; productReference = 000000000000000000000007; productType = "com.apple.product-type.application"; buildConfigurationList = 00000000000000000000000A; buildPhases = (00000000000000000000000B,); fileSystemSynchronizedGroups = (000000000000000000000005,000000000000000000000006,); dependencies = (); buildRules = (); };
+000000000000000000000005 = {isa = PBXFileSystemSynchronizedRootGroup; path = App; sourceTree = "<group>"; };
+000000000000000000000006 = {isa = PBXFileSystemSynchronizedRootGroup; path = Core; sourceTree = "<group>"; };
+000000000000000000000007 = {isa = PBXFileReference; explicitFileType = wrapper.application; path = Importer.app; sourceTree = BUILT_PRODUCTS_DIR; };
+00000000000000000000000A = {isa = XCConfigurationList; buildConfigurations = (00000000000000000000000C,00000000000000000000000D,); defaultConfigurationName = Release; };
+00000000000000000000000B = {isa = PBXSourcesBuildPhase; files = (); buildActionMask = 2147483647; runOnlyForDeploymentPostprocessing = 0; };
+000000000000000000000008 = {isa = XCBuildConfiguration; name = Debug; buildSettings = { ALWAYS_SEARCH_USER_PATHS = NO; SDKROOT = iphoneos; IPHONEOS_DEPLOYMENT_TARGET = 17.0; SWIFT_VERSION = 6.0; }; };
+00000000000000000000000C = {isa = XCBuildConfiguration; name = Debug; buildSettings = { PRODUCT_BUNDLE_IDENTIFIER = ru.rpfradio.Importer; PRODUCT_NAME = Importer; GENERATE_INFOPLIST_FILE = YES; INFOPLIST_KEY_UILaunchScreen_Generation = YES; INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES; TARGETED_DEVICE_FAMILY = "1,2"; CURRENT_PROJECT_VERSION = 1; MARKETING_VERSION = 1.0; CODE_SIGN_STYLE = Automatic; }; };
+000000000000000000000009 = {isa = XCBuildConfiguration; name = Release; buildSettings = { ALWAYS_SEARCH_USER_PATHS = NO; SDKROOT = iphoneos; IPHONEOS_DEPLOYMENT_TARGET = 17.0; SWIFT_VERSION = 6.0; }; };
+00000000000000000000000D = {isa = XCBuildConfiguration; name = Release; buildSettings = { PRODUCT_BUNDLE_IDENTIFIER = ru.rpfradio.Importer; PRODUCT_NAME = Importer; GENERATE_INFOPLIST_FILE = YES; INFOPLIST_KEY_UILaunchScreen_Generation = YES; INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES; TARGETED_DEVICE_FAMILY = "1,2"; CURRENT_PROJECT_VERSION = 1; MARKETING_VERSION = 1.0; CODE_SIGN_STYLE = Automatic; }; };
+}; rootObject = 000000000000000000000001; }
