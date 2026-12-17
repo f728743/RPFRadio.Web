@@ -11,3 +11,5 @@ config.local.php
 *.awc
 *.rpf
 rpf_radio.json
+preview/node_modules/
+/Backups/

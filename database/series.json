@@ -1,0 +1,41 @@
+[
+  {
+    "id": "gta4",
+    "title": "Grand Theft Auto IV",
+    "logo": "",
+    "cover_title": "GTA IV Radio",
+    "cover_logo": "",
+    "owner": "maxerohingta",
+    "repository": "file_list_4",
+    "branch": "main",
+    "manifest_path": "rpf_radio.json",
+    "sort_order": 4,
+    "aliases": "GTA IV|GTA 4|GTA4|Grand Theft Auto IV"
+  },
+  {
+    "id": "gta5",
+    "title": "Grand Theft Auto V",
+    "logo": "",
+    "cover_title": "GTA V Radio",
+    "cover_logo": "",
+    "owner": "maxerohingta",
+    "repository": "file_list_5",
+    "branch": "main",
+    "manifest_path": "rpf_radio.json",
+    "sort_order": 5,
+    "aliases": "GTA V|GTA 5|GTA5|Grand Theft Auto V"
+  },
+  {
+    "id": "gta6",
+    "title": "GTA VI Radio",
+    "logo": "",
+    "cover_title": "GTA VI Radio",
+    "cover_logo": "",
+    "owner": "maxerohingta",
+    "repository": "file_list_6",
+    "branch": "main",
+    "manifest_path": "rpf_radio.json",
+    "sort_order": 6,
+    "aliases": "GTA VI|GTA 6|GTA6|Grand Theft Auto VI"
+  }
+]

@@ -99,5 +99,83 @@ function search(PDO $db, string $q, string $type, int $page, int $limit): array 
     $games = $type==='language' ? [] : $read('SELECT * FROM rpf_games WHERE 1=1',
         match($type) {'name'=>['name','library','game'],'tag'=>['genre'],default=>['name','library','game','genre','host','description','frequency']},
         'game,station_index');
-    return ['success'=>true,'query'=>$q,'type'=>$type,'real_radio'=>$real,'game_radio'=>$games];
+    $series = searchSeries($db,$q,$type,$match,$limit,$offset);
+    $response = ['success'=>true,'query'=>$q,'type'=>$type,'real_radio'=>$real,'rpf_radio'=>$series];
+    return $response + ['game_radio'=>$games];
+}
+
+function seedCatalog(PDO $db, string $directory): int {
+    $read = fn($file) => json_decode(file_get_contents("$directory/$file.json"), true, flags: JSON_THROW_ON_ERROR);
+    $series = $read('series');
+    $games = $read('games');
+    $ids = array_column($series, 'id');
+    $used = array_unique(array_column($games, 'game'));
+    if (!$series || !$games || array_diff($ids,$used) || array_diff($used,$ids)) {
+        throw new RuntimeException('Invalid series catalog');
+    }
+    $db->beginTransaction();
+    try {
+        $db->exec('DELETE FROM rpf_games');
+        $db->exec('DELETE FROM rpf_series');
+        foreach (['rpf_series'=>$series, 'rpf_games'=>$games] as $table=>$rows) {
+            $fields = $table==='rpf_series'
+                ? 'id,title,logo,cover_title,cover_logo,owner,repository,branch,manifest_path,sort_order,aliases'
+                : 'id,game,library,station_index,name,description,genre,host,frequency,logo';
+            $keys = explode(',', $fields);
+            $values = implode(',',array_fill(0,count($keys),'?'));
+            $insert = $db->prepare("INSERT INTO $table ($fields) VALUES ($values)");
+            foreach ($rows as $row) {
+                $insert->execute(array_map(fn($key)=>$row[$key] ?? throw new RuntimeException($key),$keys));
+            }
+        }
+        $db->commit();
+        return count($games);
+    } catch (Throwable $e) {
+        $db->rollBack();
+        throw $e;
+    }
+}
+
+function searchSeries(PDO $db,string $q,string $type,string $match,int $limit,int $offset): array {
+    if ($type==='language') return [];
+    $fields = match($type) {
+        'name'=>['name','library','game'],
+        'tag'=>['genre'],
+        default=>['name','library','game','genre','host','description','frequency']
+    };
+    $series = $db->query('SELECT * FROM rpf_series ORDER BY sort_order,id')->fetchAll(PDO::FETCH_ASSOC);
+    // Exact aliases distinguish GTA V from GTA VI.
+    $exact = [];
+    foreach ($series as $s) {
+        if ($type!=='tag' && in_array(strtolower($q),array_map('strtolower',explode('|',$s['aliases'])),true)) {
+            $exact[] = $s['id'];
+        }
+    }
+    $where = implode(' OR ',array_map(fn($f)=>"$f LIKE ? ESCAPE '!'", $fields));
+    $params = array_fill(0,count($fields),$match);
+    if ($exact) {
+        $where = 'game IN ('.implode(',',array_fill(0,count($exact),'?')).')';
+        $params = $exact;
+    }
+    $stmt = $db->prepare("SELECT game,id FROM rpf_games WHERE $where ORDER BY game,station_index");
+    $stmt->execute($params);
+    $found = $stmt->fetchAll(PDO::FETCH_GROUP|PDO::FETCH_COLUMN);
+    $series = array_filter($series,fn($s)=>isset($found[$s['id']]));
+    $page = array_slice($series,$offset,$limit);
+    if (!$page) return [];
+    $marks = implode(',',array_fill(0,count($page),'?'));
+    $stmt = $db->prepare("SELECT game,id,name AS title,logo,genre AS tags,genre,description,host,frequency,station_index
+        FROM rpf_games WHERE game IN ($marks) ORDER BY game,station_index");
+    $stmt->execute(array_column($page,'id'));
+    $stations = $stmt->fetchAll(PDO::FETCH_GROUP|PDO::FETCH_ASSOC);
+    $out = [];
+    foreach ($page as $s) {
+        $parts = [$s['owner'],$s['repository'],'refs','heads',$s['branch'],$s['manifest_path']];
+        $url = 'https://media.githubusercontent.com/media/'.implode('/',array_map('rawurlencode',$parts));
+        $id = $s['id'];
+        $out[] = ['id'=>$id,'title'=>$s['title'],'url'=>$url,'logo'=>$s['logo'],
+            'cover_title'=>$s['cover_title'],'cover_logo'=>$s['cover_logo'],
+            'stations'=>$stations[$id],'found_stations'=>$found[$id]];
+    }
+    return $out;
 }

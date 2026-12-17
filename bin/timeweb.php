@@ -19,11 +19,11 @@ function putNew(string $name,string $data,int $mode=0600): void {
 }
 function stageFiles(array $files,string $dir): void {
     foreach (['public_html/index.html','public_html/api.php','public_html/.htaccess',
-              'src/catalog.php','database/schema.sql','database/games.json'] as $required) {
+              'src/catalog.php','database/schema.sql','database/games.json','database/series.json'] as $required) {
         if (!isset($files[$required])) stopRun('Неполный релиз.');
     }
     foreach ($files as $name=>$body) {
-        if (!preg_match('~^(?:(?:public_html|src)/(?:[a-zA-Z0-9_-]+/)*(?:[a-zA-Z0-9_-][a-zA-Z0-9_.-]*|\.htaccess)|database/(?:schema.sql|games.json))$~D',$name)) {
+        if (!preg_match('~^(?:(?:public_html|src)/(?:[a-zA-Z0-9_-]+/)*(?:[a-zA-Z0-9_-][a-zA-Z0-9_.-]*|\.htaccess)|database/(?:schema.sql|games.json|series.json))$~D',$name)) {
             stopRun('Недопустимый путь релиза.');
         }
         $bytes=base64_decode($body,true);
@@ -40,6 +40,11 @@ function connectTo(array $config): PDO {
         PDO::ATTR_EMULATE_PREPARES=>false
     ]);
 }
+function catalogTables(PDO $db): array {
+    $tables = ['rpf_games','rpf_streams'];
+    if (in_array('rpf_series',$db->query('SHOW TABLES')->fetchAll(PDO::FETCH_COLUMN),true)) $tables[] = 'rpf_series';
+    return $tables;
+}
 function backupTables(PDO $db,string $path,bool $clear): void {
     // InnoDB locking reads keep a concurrent import out of the deletion window.
     $db->exec('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ');
@@ -48,7 +53,7 @@ function backupTables(PDO $db,string $path,bool $clear): void {
     $file=fopen($path.'.part','xb');
     $db->setAttribute(PDO::MYSQL_ATTR_USE_BUFFERED_QUERY,false);
     $counts=[];
-    foreach (['rpf_games','rpf_streams'] as $table) {
+    foreach (catalogTables($db) as $table) {
         $rows=$db->query("SELECT * FROM $table".($clear?' FOR UPDATE':''));
         $counts[$table]=0;
         foreach ($rows as $row) {
@@ -141,7 +146,7 @@ function runRelease(array $in): void {
         return;
     }
     if ($action==='status') {
-        foreach (['rpf_games','rpf_streams'] as $table) echo $table.' — '.$db->query("SELECT COUNT(*) FROM $table")->fetchColumn()."\n";
+        foreach (catalogTables($db) as $table) echo $table.' — '.$db->query("SELECT COUNT(*) FROM $table")->fetchColumn()."\n";
         echo 'Доступны iOS — '.$db->query('SELECT COUNT(*) FROM rpf_streams WHERE ios_playable=1')->fetchColumn()."\n";
         return;
     }
@@ -154,16 +159,14 @@ function runRelease(array $in): void {
             putNew($configPath.'.'.$id,"<?php\nreturn ".var_export($config,true).";\n");
             rename($configPath.'.'.$id,$configPath);
         }
+    }
+    if ($action==='init' || $action==='seed') {
         foreach (explode(';',file_get_contents($release.'/database/schema.sql')) as $sql) {
             if (trim($sql)!=='') $db->exec($sql);
         }
-    }
-    if ($action==='init' || $action==='seed') {
-        $rows=json_decode(file_get_contents($release.'/database/games.json'),true,flags:JSON_THROW_ON_ERROR);
-        if (!$rows) stopRun('Пустой каталог.');
         if ($action==='seed' || !$newConfig) backupTables($db,'.rpf/backups/'.$id.'.jsonl',false);
-        saveRows($db,'rpf_games',$rows);
-        echo 'Обработано игровых станций — '.count($rows)."\n";
+        $count=seedCatalog($db,$release.'/database');
+        echo 'Обработано игровых станций — '.$count."\n";
         return;
     }
     if (!in_array($action,['first','update'],true) || !preg_match('/^[a-f0-9]{40}$/D',$in['rev'])) stopRun('Неизвестная операция.');

@@ -12,6 +12,10 @@ rows = json.loads((directory / "games.json").read_text())
 with sqlite3.connect(directory / "catalog.sqlite") as db:
     db.executescript(schema)
     db.execute("DELETE FROM rpf_games")
+    db.execute("DELETE FROM rpf_series")
+    db.executemany("""INSERT INTO rpf_series VALUES
+        (:id,:title,:logo,:cover_title,:cover_logo,:owner,:repository,:branch,:manifest_path,:sort_order,:aliases)""",
+        json.loads((directory / "series.json").read_text()))
     db.executemany("""INSERT INTO rpf_games VALUES
         (:id,:game,:library,:station_index,:name,:description,:genre,:host,:frequency,:logo)""", rows)
     print(db.execute("SELECT game,count(*) FROM rpf_games GROUP BY game").fetchall())

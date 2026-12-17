@@ -14,7 +14,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 REMOTE = 'cx10577@vh454.timeweb.ru'
 SITE = 'https://rpfradio.ru'
-PATHS = ['public_html', 'src', 'database/schema.sql', 'database/games.json', 'bin/timeweb.php', 'bin/timeweb.py']
+PATHS = ['public_html', 'src', 'database/schema.sql', 'database/games.json', 'database/series.json', 'bin/timeweb.php', 'bin/timeweb.py']
 ACTIONS = {
     'site': [('plan','Проверить состав локальной публикации без SSH'),
              ('first','Первая публикация вместо SimRadio'),
@@ -22,8 +22,8 @@ ACTIONS = {
              ('rollback','Вернуть предыдущую папку сайта без изменения базы')],
     'db': [('init','Настроить подключение и создать таблицы RPF Radio'),
            ('status','Показать число станций'),
-           ('backup','Сохранить обе таблицы RPF в резервную копию'),
-           ('seed','Добавить и обновить описания игровых станций'),
+           ('backup','Сохранить таблицы RPF в резервную копию'),
+           ('seed','Заменить игровой каталог из файлов после резервного копирования'),
            ('clear','Очистить только результаты интернет-радио после резервирования'),
            ('restore','Вернуть интернет-станции из последней копии перед очисткой в пустую таблицу'),
            ('verify','Проверить токен импорта по HTTPS без записи в базу')]
@@ -55,7 +55,7 @@ def package():
 
 
 def health(rev):
-    for path in ['/rpf-version.txt','/','/api/search?q=rock&limit=2']:
+    for path in ['/rpf-version.txt','/','/api/search?q=rock&limit=2','/api/search?q=GTA%20V&limit=1']:
         with urllib.request.urlopen(SITE+path, timeout=15) as response:
             if response.url != SITE+path or response.status != 200:
                 raise ValueError()
@@ -66,8 +66,13 @@ def health(rev):
                 raise ValueError()
             if path.startswith('/api'):
                 body = json.loads(data)
-                if body.get('success') is not True or not all(isinstance(body.get(k),list) for k in ('real_radio','game_radio')):
+                if body.get('success') is not True or not all(isinstance(body.get(k),list) for k in ('real_radio','game_radio','rpf_radio')):
                     raise ValueError()
+                if 'GTA%20V' in path:
+                    series, = body['rpf_radio']
+                    if (series['id'] != 'gta5' or len(series['stations']) != 26
+                            or series['url'] != 'https://media.githubusercontent.com/media/maxerohingta/file_list_5/refs/heads/main/rpf_radio.json'):
+                        raise ValueError()
 
 
 def confirm(question):
@@ -152,6 +157,11 @@ def main(menu):
         if not approved:
             print('Отменено.')
             return
+    deploy(payload)
+
+
+def deploy(payload, refresh_catalog=False):
+    action, rev = payload['action'], payload['rev']
     # SSH multiplexing keeps the password prompt separate from JSON on stdin.
     with tempfile.TemporaryDirectory(prefix='rpf-',dir='/tmp') as tmp:
         ssh = ['ssh','-o','StrictHostKeyChecking=yes','-o','ConnectTimeout=12','-S',tmp+'/s']
@@ -172,6 +182,12 @@ def main(menu):
                        ' 2>/dev/null; then "$php" -d display_errors=0 '+worker+'; exit 0; fi; done; '
                        'echo "Требуется PHP CLI 8.2+ с pdo_mysql и mbstring" >&2; exit 1')
                 remote(cmd,json.dumps(params,ensure_ascii=False).encode())
+            if refresh_catalog:
+                from download_stations import download
+                print('Скачиваю все проверки MySQL и проверяю восстановление…', flush=True)
+                download(ssh+['-o','BatchMode=yes'])
+                print('Обновляю только игровой каталог…', flush=True)
+                invoke(dict(payload,action='seed'))
             invoke(payload)
             if action in ('first','update'):
                 try:

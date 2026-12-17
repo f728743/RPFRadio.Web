@@ -1,3 +1,17 @@
+CREATE TABLE IF NOT EXISTS rpf_series (
+ id VARCHAR(32) PRIMARY KEY,
+ title VARCHAR(255) NOT NULL,
+ logo TEXT NOT NULL,
+ cover_title VARCHAR(255) NOT NULL,
+ cover_logo TEXT NOT NULL,
+ owner VARCHAR(100) NOT NULL,
+ repository VARCHAR(100) NOT NULL,
+ branch VARCHAR(100) NOT NULL,
+ manifest_path TEXT NOT NULL,
+ sort_order INT NOT NULL,
+ aliases TEXT NOT NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
 CREATE TABLE IF NOT EXISTS rpf_games (
  id VARCHAR(32) PRIMARY KEY,
  game VARCHAR(12) NOT NULL,
