@@ -12,6 +12,7 @@ try {
     $c = require '.rpf/config.local.php';
     $db = new PDO($c['dsn'],$c['user'],$c['password'],[
         PDO::ATTR_ERRMODE=>PDO::ERRMODE_EXCEPTION,
+        PDO::ATTR_DEFAULT_FETCH_MODE=>PDO::FETCH_ASSOC,
         PDO::MYSQL_ATTR_USE_BUFFERED_QUERY=>false
     ]);
     $db->exec('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ');
